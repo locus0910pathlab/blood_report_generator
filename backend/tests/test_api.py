@@ -1,10 +1,15 @@
 import io
 import zipfile
-import fitz
 from docx import Document
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
 
 from app.main import app
+
+
+def _read_pdf_pages(pdf_bytes: bytes) -> list[str]:
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    return [page.extract_text() or "" for page in reader.pages]
 
 
 client = TestClient(app)
@@ -267,9 +272,9 @@ def test_pdf_single_and_batch_generation():
     )
     assert single_pdf.status_code == 200
     assert single_pdf.headers["content-type"] == "application/pdf"
-    doc = fitz.open(stream=single_pdf.content, filetype="pdf")
-    assert len(doc) == 1
-    page_text = doc[0].get_text()
+    pages = _read_pdf_pages(single_pdf.content)
+    assert len(pages) == 1
+    page_text = pages[0]
     assert "MISS. SAHIBA ANSARI" in page_text
     assert "13 Years / F" in page_text
     assert "B Rh Positive" in page_text
@@ -286,10 +291,10 @@ def test_pdf_single_and_batch_generation():
     )
     assert comb_pdf.status_code == 200
     assert comb_pdf.headers["content-type"] == "application/pdf"
-    cdoc = fitz.open(stream=comb_pdf.content, filetype="pdf")
-    assert len(cdoc) == 2
-    assert "MISS. SAHIBA ANSARI" in cdoc[0].get_text()
-    assert "MAST. ROHAN DESHMUKH" in cdoc[1].get_text()
+    cpages = _read_pdf_pages(comb_pdf.content)
+    assert len(cpages) == 2
+    assert "MISS. SAHIBA ANSARI" in cpages[0]
+    assert "MAST. ROHAN DESHMUKH" in cpages[1]
 
     zip_pdf = client.post(
         "/api/generate/batch",
@@ -362,12 +367,12 @@ def test_csv_with_mf_column_and_locus_pathlab_date():
         json={"patients": patients, "output_format": "combined_pdf", "shared_date": parsed["detected_date"]},
     )
     assert pdf_res.status_code == 200
-    doc = fitz.open(stream=pdf_res.content, filetype="pdf")
-    assert "MISS. ARUSHI RAJENDRA MANDLIK" in doc[0].get_text()
-    assert "13 Years / F" in doc[0].get_text()
-    assert "25/11/2026" in doc[0].get_text()
-    assert "MAST. NAGESH SURVASE" in doc[1].get_text()
-    assert "13 Years / M" in doc[1].get_text()
+    pages = _read_pdf_pages(pdf_res.content)
+    assert "MISS. ARUSHI RAJENDRA MANDLIK" in pages[0]
+    assert "13 Years / F" in pages[0]
+    assert "25/11/2026" in pages[0]
+    assert "MAST. NAGESH SURVASE" in pages[1]
+    assert "13 Years / M" in pages[1]
 
 
 def test_age_and_gender_title_prefixes():
@@ -382,5 +387,5 @@ def test_age_and_gender_title_prefixes():
     for payload, expected_name in cases:
         res = client.post("/api/generate/single/pdf", json={**payload, "blood_group": "O+"})
         assert res.status_code == 200
-        pdf = fitz.open(stream=res.content, filetype="pdf")
-        assert expected_name in pdf[0].get_text()
+        pages = _read_pdf_pages(res.content)
+        assert expected_name in pages[0]

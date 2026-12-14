@@ -3,7 +3,9 @@ from __future__ import annotations
 import copy
 import csv
 import io
+import os
 import re
+import tempfile
 import zipfile
 from datetime import date
 from pathlib import Path
@@ -21,7 +23,23 @@ from PIL import Image, ImageDraw, ImageFont
 from .models import CsvParseResponse, CsvRowPreview, PatientRecord, normalize_blood_group
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-TEMPLATES_DIR = BASE_DIR / "templates"
+
+
+def _resolve_templates_dir() -> Path:
+    if os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"):
+        return Path(tempfile.gettempdir()) / "locus_templates"
+    candidate = BASE_DIR / "templates"
+    try:
+        candidate.mkdir(parents=True, exist_ok=True)
+        probe = candidate / ".write_test"
+        probe.touch()
+        probe.unlink()
+        return candidate
+    except OSError:
+        return Path(tempfile.gettempdir()) / "locus_templates"
+
+
+TEMPLATES_DIR = _resolve_templates_dir()
 ASSETS_DIR = BASE_DIR / "assets"
 DEFAULT_TEMPLATE_PATH = TEMPLATES_DIR / "locus_pathology_default_v3.docx"
 CUSTOM_TEMPLATE_PATH = TEMPLATES_DIR / "custom_template.docx"
