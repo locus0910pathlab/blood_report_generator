@@ -129,7 +129,7 @@ def test_csv_parse_and_batch_outputs():
     comb_text = _extract_doc_text(comb_res.content)
     assert "MISS. SAHIBA ANSARI" in comb_text
     assert "13 Years / F" in comb_text
-    assert "MR. ROHAN DESHMUKH" in comb_text
+    assert "MAST. ROHAN DESHMUKH" in comb_text
     assert "14 Years / M" in comb_text
     assert "27/11/2026" in comb_text
     assert "B Rh Positive" in comb_text
@@ -201,6 +201,13 @@ def test_custom_template_upload_and_reset():
 
 
 def test_label_fallback_and_sample_csv():
+    tpl_csv_res = client.get("/api/csv/template")
+    assert tpl_csv_res.status_code == 200
+    assert "No.,Name,Age,Phone No.,M/F,Blood Group" in tpl_csv_res.text
+    assert "SAHIBA" not in tpl_csv_res.text
+    # Ensure blank template has only the 3 banner/header lines (no data rows)
+    assert len(tpl_csv_res.text.strip().splitlines()) == 3
+
     sample_res = client.get("/api/csv/sample")
     assert sample_res.status_code == 200
     assert "SAHIBA ANSARI" in sample_res.text
@@ -282,7 +289,7 @@ def test_pdf_single_and_batch_generation():
     cdoc = fitz.open(stream=comb_pdf.content, filetype="pdf")
     assert len(cdoc) == 2
     assert "MISS. SAHIBA ANSARI" in cdoc[0].get_text()
-    assert "MR. ROHAN DESHMUKH" in cdoc[1].get_text()
+    assert "MAST. ROHAN DESHMUKH" in cdoc[1].get_text()
 
     zip_pdf = client.post(
         "/api/generate/batch",
@@ -292,3 +299,88 @@ def test_pdf_single_and_batch_generation():
     with zipfile.ZipFile(io.BytesIO(zip_pdf.content)) as zf:
         assert len(zf.namelist()) == 2
         assert all(n.endswith(".pdf") for n in zf.namelist())
+
+
+def test_csv_with_banner_date_above_header_and_numbered_empty_rows():
+    csv_data = (
+        ",Locus 1st-Dec-2026,,,,\n"
+        ",,,,,\n"
+        "No,Name,Gender/Age,Class,Phone,Blood Group\n"
+        "1,Komal Jadhav,F16,10th,8767643897,A+\n"
+        "2,Samiksha Shinde,F16,10th,9011086135,B+\n"
+        "154,,,,,\n"
+        "155,,,,,\n"
+    )
+    res = client.post(
+        "/api/csv/parse",
+        files={"file": ("Book 7(Sheet1).csv", csv_data.encode("utf-8"), "text/csv")},
+    )
+    assert res.status_code == 200
+    parsed = res.json()
+    assert parsed["total_rows"] == 2
+    assert parsed["valid_count"] == 2
+    assert parsed["invalid_count"] == 0
+    assert parsed["detected_date"] == "01/12/2026"
+    assert parsed["rows"][0]["row_number"] == 1
+    assert parsed["rows"][0]["name"] == "KOMAL JADHAV"
+    assert parsed["rows"][0]["age"] == "16 Years"
+    assert parsed["rows"][0]["gender"] == "Female"
+    assert parsed["rows"][1]["row_number"] == 2
+
+
+def test_csv_with_mf_column_and_locus_pathlab_date():
+    csv_data = (
+        "No.,Name,Phone No.,Blood Group,M/F,Age,,,,,,,,\n"
+        "1,Arushi Rajendra Mandlik,8799803048,B+,F,13,,,,,,,,\n"
+        "2,Nagesh Survase,9370783730,O+,M,13,,Locus Pathlab | Date :- 25/Nov/2026,,,,,,\n"
+    )
+    res = client.post(
+        "/api/csv/parse",
+        files={"file": ("Locus-25-Nov-2026.csv", csv_data.encode("utf-8"), "text/csv")},
+    )
+    assert res.status_code == 200
+    parsed = res.json()
+    assert parsed["total_rows"] == 2
+    assert parsed["valid_count"] == 2
+    assert parsed["detected_date"] == "25/11/2026"
+    assert parsed["rows"][0]["name"] == "ARUSHI RAJENDRA MANDLIK"
+    assert parsed["rows"][0]["gender"] == "Female"
+    assert parsed["rows"][0]["age"] == "13 Years"
+    assert parsed["rows"][1]["gender"] == "Male"
+
+    patients = [
+        {
+            "name": r["name"],
+            "age": r["age"],
+            "gender": r["gender"],
+            "blood_group": r["blood_group"],
+        }
+        for r in parsed["rows"]
+    ]
+    pdf_res = client.post(
+        "/api/generate/batch",
+        json={"patients": patients, "output_format": "combined_pdf", "shared_date": parsed["detected_date"]},
+    )
+    assert pdf_res.status_code == 200
+    doc = fitz.open(stream=pdf_res.content, filetype="pdf")
+    assert "MISS. ARUSHI RAJENDRA MANDLIK" in doc[0].get_text()
+    assert "13 Years / F" in doc[0].get_text()
+    assert "25/11/2026" in doc[0].get_text()
+    assert "MAST. NAGESH SURVASE" in doc[1].get_text()
+    assert "13 Years / M" in doc[1].get_text()
+
+
+def test_age_and_gender_title_prefixes():
+    cases = [
+        ({"name": "Rohan Kumar", "age": "17", "gender": "Male"}, "MAST. ROHAN KUMAR"),
+        ({"name": "Sunil Jagtap", "age": "18", "gender": "Male"}, "MR. SUNIL JAGTAP"),
+        ({"name": "Arushi Mandlik", "age": "13", "gender": "Female"}, "MISS. ARUSHI MANDLIK"),
+        ({"name": "Ananya Verma", "age": "18", "gender": "Female"}, "MS. ANANYA VERMA"),
+        ({"name": "Mrs. Priya Sharma", "age": "35", "gender": "Female"}, "MRS. PRIYA SHARMA"),
+        ({"name": "Alex Jordan", "age": "24", "gender": "Other"}, "MX. ALEX JORDAN"),
+    ]
+    for payload, expected_name in cases:
+        res = client.post("/api/generate/single/pdf", json={**payload, "blood_group": "O+"})
+        assert res.status_code == 200
+        pdf = fitz.open(stream=res.content, filetype="pdf")
+        assert expected_name in pdf[0].get_text()

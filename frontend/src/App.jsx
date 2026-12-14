@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Microscope, FileSpreadsheet, FileText, Settings2 } from 'lucide-react';
+import { Microscope, FileSpreadsheet, FileText, Settings2, Download } from 'lucide-react';
 import {
   generateBatchReports,
   generateSingleDocx,
@@ -202,16 +202,28 @@ export default function App() {
           </button>
         </nav>
 
-        <button
-          type="button"
-          className="btn btn-outline"
-          onClick={() => setTemplateModalOpen(true)}
-        >
-          <Settings2 size={16} />
-          <span>
-            Template: {templateInfo?.mode === 'custom' ? 'Custom' : 'Locus Default'}
-          </span>
-        </button>
+        <div className="topbar-actions">
+          <a
+            className="btn btn-outline"
+            href="/api/csv/template"
+            download="locus_patient_template.csv"
+            title="Download blank CSV template"
+          >
+            <Download size={16} />
+            <span>Download CSV Template</span>
+          </a>
+
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => setTemplateModalOpen(true)}
+          >
+            <Settings2 size={16} />
+            <span>
+              Template: {templateInfo?.mode === 'custom' ? 'Custom' : 'Locus Default'}
+            </span>
+          </button>
+        </div>
       </header>
 
       <main className="workspace-grid">

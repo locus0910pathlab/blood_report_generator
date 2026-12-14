@@ -820,14 +820,43 @@ def _format_gender_short(gender: str) -> str:
     return gender.strip() or "M"
 
 
-def _format_patient_name_with_title(name: str, gender_short: str) -> str:
-    """Uppercase patient name and prefix with 'MISS.' (Female) or 'MR.' (Male) unless already titled."""
+def _extract_numeric_age(age: str) -> float | None:
+    s = (age or "").strip().lower()
+    m = re.search(r"(\d+(?:\.\d+)?)", s)
+    if not m:
+        return None
+    val = float(m.group(1))
+    if "month" in s or "mo" in s:
+        return val / 12.0
+    if "day" in s or "week" in s:
+        return val / 365.0
+    return val
+
+
+def _format_patient_name_with_title(name: str, gender_short: str, age: str = "") -> str:
+    """
+    Uppercase patient name and prefix based on age and gender (unless already titled):
+      - Male < 18: MAST.
+      - Male >= 18 (or unknown age): MR.
+      - Female < 18: MISS.
+      - Female >= 18 (or unknown age): MS.
+      - Gender-neutral / Other (any age): MX.
+    """
     cleaned = " ".join(name.strip().split()).upper()
     if not cleaned:
         return cleaned
-    if re.match(r"^(?:MR|MRS|MS|MISS|MASTER|SMT|SHRI|DR)\.?\s+", cleaned):
+    if re.match(r"^(?:MR|MRS|MS|MISS|MAST|MASTER|MX|SMT|SHRI|DR)\.?\s+", cleaned):
         return cleaned
-    prefix = "MISS." if gender_short == "F" else ("MR." if gender_short == "M" else "")
+
+    age_num = _extract_numeric_age(age)
+    is_minor = age_num is not None and age_num < 18
+
+    if gender_short == "M":
+        prefix = "MAST." if is_minor else "MR."
+    elif gender_short == "F":
+        prefix = "MISS." if is_minor else "MS."
+    else:
+        prefix = "MX."
     return f"{prefix} {cleaned}".strip()
 
 
@@ -869,7 +898,7 @@ def _build_field_mapping(patient: PatientRecord, index: int = 1) -> dict[str, st
         reference_range = ""
 
     return {
-        "name": _format_patient_name_with_title(patient.name, gender_short),
+        "name": _format_patient_name_with_title(patient.name, gender_short, age_display),
         "age": age_display,
         "gender": gender_short,
         "age_gender": age_gender,
@@ -1118,17 +1147,36 @@ def parse_csv_bytes(raw_bytes: bytes) -> CsvParseResponse:
     if text is None:
         raise ValueError("Unable to decode CSV file. Please upload a UTF-8 CSV.")
 
-    reader = csv.DictReader(io.StringIO(text))
-    if not reader.fieldnames:
+    all_rows = list(csv.reader(io.StringIO(text)))
+    if not all_rows:
         raise ValueError("CSV file is empty or missing a header row.")
 
-    headers = [h.strip() for h in reader.fieldnames if h is not None and h.strip()]
-    name_col = _find_column(headers, ["name", "patient_name", "patient name", "full_name", "fullname"])
-    gender_age_col = _find_column(headers, ["gender/age", "gender_age", "sex/age", "age/gender", "age_gender"])
-    age_col = _find_column(headers, ["age", "patient_age", "patient age", "years"])
-    gender_col = _find_column(headers, ["gender", "sex"])
-    bg_col = _find_column(headers, ["blood_group", "blood group", "bloodgroup", "blood_type", "blood type", "bg"])
-    val_col = _find_column(headers, ["value", "values", "test_value", "glucose", "glucose_fasting", "result"])
+    name_cands = ["name", "patient_name", "patient name", "full_name", "fullname"]
+    ga_cands = ["gender/age", "gender_age", "sex/age", "age/gender", "age_gender"]
+    age_cands = ["age", "patient_age", "patient age", "years"]
+    bg_cands = ["blood_group", "blood group", "bloodgroup", "blood_type", "blood type", "bg"]
+    val_cands = ["value", "values", "test_value", "glucose", "glucose_fasting", "result"]
+
+    header_idx = 0
+    for idx, candidate_row in enumerate(all_rows[:20]):
+        cand_headers = [c.strip() for c in candidate_row if c and c.strip()]
+        if not cand_headers:
+            continue
+        has_name = _find_column(cand_headers, name_cands)
+        has_age = _find_column(cand_headers, age_cands) or _find_column(cand_headers, ga_cands)
+        has_res = _find_column(cand_headers, bg_cands) or _find_column(cand_headers, val_cands)
+        if has_name and has_age and has_res:
+            header_idx = idx
+            break
+
+    raw_header_row = [c.strip() for c in all_rows[header_idx]]
+    headers = [h for h in raw_header_row if h]
+    name_col = _find_column(headers, name_cands)
+    gender_age_col = _find_column(headers, ga_cands)
+    age_col = _find_column(headers, age_cands)
+    gender_col = _find_column(headers, ["gender", "sex", "m/f", "mf", "f/m", "gender (m/f)", "sex (m/f)"])
+    bg_col = _find_column(headers, bg_cands)
+    val_col = _find_column(headers, val_cands)
     doctor_col = _find_column(headers, ["referral_doctor", "doctor", "ref_doctor"])
     sample_col = _find_column(headers, ["sample_id", "sample id", "patient_id"])
     coll_col = _find_column(headers, ["collection_date", "collection date"])
@@ -1151,23 +1199,32 @@ def parse_csv_bytes(raw_bytes: bytes) -> CsvParseResponse:
     invalid_count = 0
     detected_sheet_date: str | None = None
 
+    # Check any banner rows above the header row for a sheet-level date (e.g. 'Locus 1st-Dec-2026')
+    for pre_row in all_rows[:header_idx]:
+        for cell_val in pre_row:
+            parsed_d = _extract_normalized_date(cell_val)
+            if parsed_d:
+                detected_sheet_date = parsed_d
+                break
+        if detected_sheet_date:
+            break
+
     known_data_cols = {
         c for c in (name_col, gender_age_col, age_col, gender_col, bg_col, val_col, doctor_col, sample_col) if c
     }
 
-    for raw_row in reader:
+    for data_row in all_rows[header_idx + 1 :]:
         cleaned_row: dict[str, str] = {}
         extra_values: list[str] = []
-        for k, v in raw_row.items():
-            val_str = " ".join(str(x).strip() for x in v) if isinstance(v, list) else (v.strip() if v else "")
-            if k is None:
-                if val_str:
-                    extra_values.append(val_str)
-            else:
-                key_str = k.strip()
+        for col_idx, cell_val in enumerate(data_row):
+            val_str = cell_val.strip() if cell_val else ""
+            key_str = raw_header_row[col_idx] if col_idx < len(raw_header_row) else ""
+            if key_str:
                 cleaned_row[key_str] = val_str
                 if key_str not in known_data_cols and val_str:
                     extra_values.append(val_str)
+            elif val_str:
+                extra_values.append(val_str)
 
         if not detected_sheet_date:
             for extra in extra_values:
@@ -1195,7 +1252,13 @@ def parse_csv_bytes(raw_bytes: bytes) -> CsvParseResponse:
             raw_age = parsed_age
         else:
             raw_age = _format_age_display(raw_age) if raw_age else ""
-            raw_gender = raw_gender or "Male"
+            g_upper = (raw_gender or "").strip().upper()
+            if g_upper.startswith("F"):
+                raw_gender = "Female"
+            elif g_upper.startswith("M"):
+                raw_gender = "Male"
+            else:
+                raw_gender = raw_gender.strip() or "Male"
 
         raw_doc = cleaned_row.get(doctor_col, "SELF") if doctor_col else "SELF"
         raw_sample = cleaned_row.get(sample_col, "") if sample_col else None

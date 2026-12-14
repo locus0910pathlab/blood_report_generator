@@ -68,6 +68,13 @@ body {
   color: var(--muted);
 }
 
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .tab-switcher {
   display: flex;
   background: #f8fafc;

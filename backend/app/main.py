@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import re
 from contextlib import asynccontextmanager
+from datetime import date
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -175,14 +176,32 @@ async def parse_csv_upload(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/csv/template")
+def download_csv_template():
+    today_banner = date.today().strftime("Locus-%d-%b-%Y")
+    template = (
+        f"{today_banner} ,,,,,\n"
+        ",,,,,\n"
+        "No.,Name,Age,Phone No.,M/F,Blood Group\n"
+    )
+    return Response(
+        content=template.encode("utf-8"),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="locus_patient_template.csv"'},
+    )
+
+
 @app.get("/api/csv/sample")
 def download_sample_csv():
+    today_banner = date.today().strftime("Locus-%d-%b-%Y")
     sample = (
-        "No,Name,Gender/Age,Class,Phone,Blood Group\n"
-        "1,SAHIBA ANSARI,F13,8th,8261855809,B+\n"
-        "2,ISHITA CHAVHAN,F14,8th,9307727871,O+\n"
-        "3,ROHAN DESHMUKH,M14,8th,9822130577,A+\n"
-        "4,NISHA GANGANE,F13,8th,7666226284,AB+\n"
+        f"{today_banner} ,,,,,\n"
+        ",,,,,\n"
+        "No.,Name,Age,Phone No.,M/F,Blood Group\n"
+        "1,SAHIBA ANSARI,13,8261855809,F,B+\n"
+        "2,ISHITA CHAVHAN,14,9307727871,F,O+\n"
+        "3,ROHAN DESHMUKH,14,9822130577,M,A+\n"
+        "4,NISHA GANGANE,13,7666226284,F,AB+\n"
     )
     return Response(
         content=sample.encode("utf-8"),

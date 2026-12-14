@@ -119,13 +119,17 @@ export default function CsvBatchUpload({ onPreviewPatient, onPreviewCombined }) 
         <div>
           <h2>Batch Generate from CSV</h2>
           <p>
-            Supports <code>Name</code>, <code>Gender/Age</code> (e.g. <code>F13</code>,{' '}
-            <code>M14</code>), and <code>Blood Group</code>.
+            Upload a CSV with <code>Name</code>, <code>Age</code>, <code>M/F</code> (or{' '}
+            <code>Gender/Age</code>), and <code>Blood Group</code>.
           </p>
         </div>
-        <a className="btn btn-ghost btn-sm" href="/api/csv/sample" download="sample_patients.csv">
+        <a
+          className="btn btn-ghost btn-sm"
+          href="/api/csv/template"
+          download="locus_patient_template.csv"
+        >
           <Download size={14} />
-          <span>Sample CSV</span>
+          <span>CSV Template</span>
         </a>
       </div>
 
