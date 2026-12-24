@@ -72,7 +72,7 @@ export default function CsvBatchUpload({ onPreviewPatient, onPreviewCombined }) 
       .map((r) => ({
         name: r.name,
         age: r.age,
-        gender: r.gender || 'Male',
+        gender: r.gender ?? '',
         blood_group: r.blood_group || 'O+',
         report_type: r.report_type || 'blood_group',
         test_value: r.test_value || undefined,
@@ -234,7 +234,7 @@ export default function CsvBatchUpload({ onPreviewPatient, onPreviewCombined }) 
                   >
                     <td>{row.row_number}</td>
                     <td>{row.name || '—'}</td>
-                    <td>{row.age ? `${row.age} / ${row.gender}` : '—'}</td>
+                    <td>{row.age ? (row.gender ? `${row.age} / ${row.gender}` : row.age) : '—'}</td>
                     <td>
                       <span className="bg-tag">
                         {row.blood_group || row.test_value || '—'}

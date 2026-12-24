@@ -83,7 +83,7 @@ class CsvRowPreview(BaseModel):
     row_number: int
     name: str
     age: str
-    gender: str = "Male"
+    gender: str = ""
     blood_group: str = ""
     report_type: Literal["glucose_fasting", "blood_group"] = "blood_group"
     test_value: Optional[str] = None

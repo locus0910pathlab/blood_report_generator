@@ -119,10 +119,10 @@ def _render_patient_page(c: canvas.Canvas, patient: PatientRecord, index: int, d
     w_colon = stringWidth(": ", "Times-Bold", 10)
 
     c.setFont("Times-Bold", 10)
-    c.drawString(rx_lbl, _y(y_r0), "Age / Gender")
+    c.drawString(rx_lbl, _y(y_r0), "Age")
     c.drawString(rx_col, _y(y_r0), ": ")
     c.setFont("Times-Roman", 10)
-    c.drawString(rx_col + w_colon, _y(y_r0), mapping["age_gender"])
+    c.drawString(rx_col + w_colon, _y(y_r0), mapping["age"])
 
     c.setFont("Times-Bold", 10)
     c.drawString(rx_lbl, _y(y_r1), "Collection Date")

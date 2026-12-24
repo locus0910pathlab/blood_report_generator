@@ -34,7 +34,7 @@ def test_health_and_default_template():
     assert tpl.status_code == 200
     data = tpl.json()
     assert data["mode"] == "default"
-    assert set(["name", "age_gender", "test_title", "test_value"]).issubset(
+    assert set(["name", "age", "test_title", "test_value"]).issubset(
         set(data["placeholders_found"])
     )
 
@@ -54,7 +54,9 @@ def test_generate_exact_locus_blood_group():
     assert bg_res.status_code == 200
     bg_text = _extract_doc_text(bg_res.content)
     assert "MISS. SAHIBA ANSARI" in bg_text
-    assert "13 Years / F" in bg_text
+    assert "13 Years" in bg_text
+    assert "13 Years / F" not in bg_text
+    assert "Age / Gender" not in bg_text
     assert "27/11/2026" in bg_text
     assert "BLOOD GROUP" in bg_text
     assert "Blood Group :" in bg_text
@@ -80,7 +82,8 @@ def test_generate_exact_locus_blood_group():
     )
     assert neg_res.status_code == 200
     neg_text = _extract_doc_text(neg_res.content)
-    assert "29 Years / F" in neg_text
+    assert "29 Years" in neg_text
+    assert "29 Years / F" not in neg_text
     assert "A Rh Negative" in neg_text
 
 
@@ -133,9 +136,11 @@ def test_csv_parse_and_batch_outputs():
     assert comb_res.status_code == 200
     comb_text = _extract_doc_text(comb_res.content)
     assert "MISS. SAHIBA ANSARI" in comb_text
-    assert "13 Years / F" in comb_text
+    assert "13 Years" in comb_text
+    assert "13 Years / F" not in comb_text
     assert "MAST. ROHAN DESHMUKH" in comb_text
-    assert "14 Years / M" in comb_text
+    assert "14 Years" in comb_text
+    assert "14 Years / M" not in comb_text
     assert "27/11/2026" in comb_text
     assert "B Rh Positive" in comb_text
     assert "A Rh Positive" in comb_text
@@ -276,7 +281,9 @@ def test_pdf_single_and_batch_generation():
     assert len(pages) == 1
     page_text = pages[0]
     assert "MISS. SAHIBA ANSARI" in page_text
-    assert "13 Years / F" in page_text
+    assert "13 Years" in page_text
+    assert "13 Years / F" not in page_text
+    assert "Age / Gender" not in page_text
     assert "B Rh Positive" in page_text
     assert "27/11/2026" in page_text
     assert "Dr. Rajashree" in page_text
@@ -369,10 +376,12 @@ def test_csv_with_mf_column_and_locus_pathlab_date():
     assert pdf_res.status_code == 200
     pages = _read_pdf_pages(pdf_res.content)
     assert "MISS. ARUSHI RAJENDRA MANDLIK" in pages[0]
-    assert "13 Years / F" in pages[0]
+    assert "13 Years" in pages[0]
+    assert "13 Years / F" not in pages[0]
     assert "25/11/2026" in pages[0]
     assert "MAST. NAGESH SURVASE" in pages[1]
-    assert "13 Years / M" in pages[1]
+    assert "13 Years" in pages[1]
+    assert "13 Years / M" not in pages[1]
 
 
 def test_age_and_gender_title_prefixes():
@@ -389,3 +398,67 @@ def test_age_and_gender_title_prefixes():
         assert res.status_code == 200
         pages = _read_pdf_pages(res.content)
         assert expected_name in pages[0]
+
+
+def test_csv_without_gender_omits_name_prefix():
+    # Case 1: CSV without any gender column
+    no_gender_csv = (
+        "No.,Name,Age,Blood Group\n"
+        "1,Sahiba Ansari,13,B+\n"
+        "2,Rohan Deshmukh,24,O+\n"
+    )
+    res1 = client.post(
+        "/api/csv/parse",
+        files={"file": ("no_gender.csv", no_gender_csv.encode("utf-8"), "text/csv")},
+    )
+    assert res1.status_code == 200
+    parsed1 = res1.json()
+    assert parsed1["rows"][0]["gender"] == ""
+    assert parsed1["rows"][1]["gender"] == ""
+
+    # Case 2: CSV with M/F column where some rows omit gender and others specify it
+    mixed_csv = (
+        "No.,Name,Age,M/F,Blood Group\n"
+        "1,Sahiba Ansari,13,,B+\n"
+        "2,Arushi Mandlik,13,F,O+\n"
+    )
+    res2 = client.post(
+        "/api/csv/parse",
+        files={"file": ("mixed_gender.csv", mixed_csv.encode("utf-8"), "text/csv")},
+    )
+    assert res2.status_code == 200
+    parsed2 = res2.json()
+    assert parsed2["rows"][0]["gender"] == ""
+    assert parsed2["rows"][1]["gender"] == "Female"
+
+    patients = [
+        {
+            "name": r["name"],
+            "age": r["age"],
+            "gender": r["gender"],
+            "blood_group": r["blood_group"],
+        }
+        for r in parsed2["rows"]
+    ]
+    pdf_res = client.post(
+        "/api/generate/batch",
+        json={"patients": patients, "output_format": "combined_pdf", "shared_date": "20/12/2026"},
+    )
+    assert pdf_res.status_code == 200
+    pages = _read_pdf_pages(pdf_res.content)
+    assert "Patient Name : SAHIBA ANSARI" in pages[0]
+    assert "MR. SAHIBA" not in pages[0]
+    assert "MAST. SAHIBA" not in pages[0]
+    assert "MISS. SAHIBA" not in pages[0]
+    assert "Patient Name : MISS. ARUSHI MANDLIK" in pages[1]
+
+    docx_res = client.post(
+        "/api/generate/batch",
+        json={"patients": patients, "output_format": "combined_docx", "shared_date": "20/12/2026"},
+    )
+    assert docx_res.status_code == 200
+    doc_text = _extract_doc_text(docx_res.content)
+    assert "Patient Name : SAHIBA ANSARI" in doc_text
+    assert "MR. SAHIBA" not in doc_text
+    assert "MAST. SAHIBA" not in doc_text
+    assert "Patient Name : MISS. ARUSHI MANDLIK" in doc_text

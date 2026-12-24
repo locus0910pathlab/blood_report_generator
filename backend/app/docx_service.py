@@ -41,7 +41,7 @@ def _resolve_templates_dir() -> Path:
 
 TEMPLATES_DIR = _resolve_templates_dir()
 ASSETS_DIR = BASE_DIR / "assets"
-DEFAULT_TEMPLATE_PATH = TEMPLATES_DIR / "locus_pathology_default_v3.docx"
+DEFAULT_TEMPLATE_PATH = TEMPLATES_DIR / "locus_pathology_default_v4.docx"
 CUSTOM_TEMPLATE_PATH = TEMPLATES_DIR / "custom_template.docx"
 DROPIN_TEMPLATE_PATH = TEMPLATES_DIR / "blood_group_report_100_copies.docx"
 
@@ -380,7 +380,7 @@ def ensure_default_template() -> Path:
     col_w = [Inches(4.85), Inches(1.12), Inches(1.33)]
     _set_fixed_table_widths(info_tbl, col_w)
 
-    # Row 0: Patient Name | Age / Gender | : 13 Years / F
+    # Row 0: Patient Name | Age | : 13 Years
     c00 = info_tbl.cell(0, 0)
     _set_cell_margins(c00, top=15, bottom=35, left=0, right=15)
     p00 = c00.paragraphs[0]
@@ -397,7 +397,7 @@ def ensure_default_template() -> Path:
     _set_cell_margins(c01, top=15, bottom=35, left=0, right=4)
     p01 = c01.paragraphs[0]
     p01.paragraph_format.space_after = Pt(0)
-    r = p01.add_run("Age / Gender")
+    r = p01.add_run("Age")
     r.bold = True
     r.font.name = "Times New Roman"
     r.font.size = Pt(10)
@@ -410,7 +410,7 @@ def ensure_default_template() -> Path:
     rc0.bold = True
     rc0.font.name = "Times New Roman"
     rc0.font.size = Pt(10)
-    rv = p02.add_run("{{age_gender}}")
+    rv = p02.add_run("{{age}}")
     rv.font.name = "Times New Roman"
     rv.font.size = Pt(10)
 
@@ -830,12 +830,14 @@ def _format_age_display(age: str) -> str:
 
 
 def _format_gender_short(gender: str) -> str:
-    g = (gender or "M").strip().upper()
+    g = (gender or "").strip().upper()
+    if not g or g in {"-", "NA", "N/A", "NONE", "NULL", "?"}:
+        return ""
     if g.startswith("F"):
         return "F"
     if g.startswith("M"):
         return "M"
-    return gender.strip() or "M"
+    return gender.strip()
 
 
 def _extract_numeric_age(age: str) -> float | None:
@@ -864,6 +866,9 @@ def _format_patient_name_with_title(name: str, gender_short: str, age: str = "")
     if not cleaned:
         return cleaned
     if re.match(r"^(?:MR|MRS|MS|MISS|MAST|MASTER|MX|SMT|SHRI|DR)\.?\s+", cleaned):
+        return cleaned
+
+    if not gender_short:
         return cleaned
 
     age_num = _extract_numeric_age(age)
@@ -899,7 +904,7 @@ def _build_field_mapping(patient: PatientRecord, index: int = 1) -> dict[str, st
     sample_id = (patient.sample_id or "").strip() or "433"
     age_display = _format_age_display(patient.age)
     gender_short = _format_gender_short(patient.gender)
-    age_gender = age_display if "/" in age_display else f"{age_display} / {gender_short}"
+    age_gender = age_display
     blood_group_full = _format_blood_group_full(patient.blood_group)
 
     if patient.report_type == "glucose_fasting" and (patient.test_value or "").strip():
@@ -1132,11 +1137,23 @@ def _extract_normalized_date(text: str) -> str | None:
     return None
 
 
+def _normalize_gender_value(raw: str) -> str:
+    g = (raw or "").strip()
+    g_upper = g.upper()
+    if not g_upper or g_upper in {"-", "NA", "N/A", "NONE", "NULL", "?"}:
+        return ""
+    if g_upper.startswith("F"):
+        return "Female"
+    if g_upper.startswith("M"):
+        return "Male"
+    return g
+
+
 def _parse_gender_age(raw: str) -> tuple[str, str]:
     """Parse combined values like 'F13', 'M14', 'F/13', 'Female / 14', '14M' into (gender, age)."""
     cleaned = raw.strip()
     if not cleaned:
-        return "Male", ""
+        return "", ""
 
     m = re.match(r"^\s*(female|male|other|f|m)\s*[/\-\s]*(\d+\s*(?:years?|yrs?)?)\s*$", cleaned, re.IGNORECASE)
     if m:
@@ -1151,7 +1168,7 @@ def _parse_gender_age(raw: str) -> tuple[str, str]:
         gender = "Female" if g_raw.startswith("F") else "Male"
         return gender, f"{age_raw} Years"
 
-    return "Male", _format_age_display(cleaned)
+    return "", _format_age_display(cleaned)
 
 
 def parse_csv_bytes(raw_bytes: bytes) -> CsvParseResponse:
@@ -1264,19 +1281,14 @@ def parse_csv_bytes(raw_bytes: bytes) -> CsvParseResponse:
 
         row_idx = len(rows) + 1
 
+        normalized_gender = _normalize_gender_value(raw_gender)
         if raw_ga and not raw_age:
             parsed_gender, parsed_age = _parse_gender_age(raw_ga)
-            raw_gender = raw_gender or parsed_gender
+            raw_gender = normalized_gender or parsed_gender
             raw_age = parsed_age
         else:
             raw_age = _format_age_display(raw_age) if raw_age else ""
-            g_upper = (raw_gender or "").strip().upper()
-            if g_upper.startswith("F"):
-                raw_gender = "Female"
-            elif g_upper.startswith("M"):
-                raw_gender = "Male"
-            else:
-                raw_gender = raw_gender.strip() or "Male"
+            raw_gender = normalized_gender
 
         raw_doc = cleaned_row.get(doctor_col, "SELF") if doctor_col else "SELF"
         raw_sample = cleaned_row.get(sample_col, "") if sample_col else None

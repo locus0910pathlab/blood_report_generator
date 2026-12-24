@@ -27,7 +27,7 @@ function toPayload(record) {
   return {
     name: record.name,
     age: record.age,
-    gender: record.gender || 'Male',
+    gender: record.gender ?? 'Male',
     blood_group: record.blood_group || 'O+',
     report_type: record.report_type || 'blood_group',
     test_value: record.test_value || undefined,
@@ -83,7 +83,8 @@ export default function App() {
         payload.report_type === 'blood_group'
           ? payload.blood_group
           : `${payload.test_value} mg/dL`;
-      setPreviewSubtitle(`${payload.name} • ${payload.age} / ${payload.gender} • ${valueSummary}`);
+      const ageSummary = payload.gender ? `${payload.age} / ${payload.gender}` : payload.age;
+      setPreviewSubtitle(`${payload.name} • ${ageSummary} • ${valueSummary}`);
     } catch (err) {
       setPreviewError(err.message || 'Failed to generate preview');
     } finally {
