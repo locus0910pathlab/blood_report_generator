@@ -387,7 +387,7 @@ def test_csv_with_mf_column_and_locus_pathlab_date():
 def test_age_and_gender_title_prefixes():
     cases = [
         ({"name": "Rohan Kumar", "age": "17", "gender": "Male"}, "MAST. ROHAN KUMAR"),
-        ({"name": "Sunil Jagtap", "age": "18", "gender": "Male"}, "MR. SUNIL JAGTAP"),
+        ({"name": "Rahul Patil", "age": "18", "gender": "Male"}, "MR. RAHUL PATIL"),
         ({"name": "Arushi Mandlik", "age": "13", "gender": "Female"}, "MISS. ARUSHI MANDLIK"),
         ({"name": "Ananya Verma", "age": "18", "gender": "Female"}, "MS. ANANYA VERMA"),
         ({"name": "Mrs. Priya Sharma", "age": "35", "gender": "Female"}, "MRS. PRIYA SHARMA"),

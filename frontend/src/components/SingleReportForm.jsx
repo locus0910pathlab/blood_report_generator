@@ -57,7 +57,7 @@ export default function SingleReportForm({
           <input
             id="patient-name"
             type="text"
-            placeholder="e.g., MR. SUNIL BAJIRAO JAGTAP"
+            placeholder="e.g., ROHAN DESHMUKH"
             value={patient.name}
             onChange={(e) => updateField('name', e.target.value)}
             required
